@@ -32,8 +32,8 @@ def _paras(doc):
                 yield from c.paragraphs
 
 
-def build(code, src, base):
-    old = subprocess.run(["git", "show", f"{base}:{src}"], capture_output=True, check=True).stdout
+def build(code, src, base, base_path=None):
+    old = subprocess.run(["git", "show", f"{base}:{base_path or src}"], capture_output=True, check=True).stdout
     before = {_n(p.text) for p in _paras(Document(io.BytesIO(old)))}
     with tempfile.TemporaryDirectory() as td:
         copy = Path(td) / f"{code}_수정표시.docx"
@@ -57,5 +57,6 @@ if __name__ == "__main__":
     ap.add_argument("code")
     ap.add_argument("docx")
     ap.add_argument("--base", default="281ffc7")
+    ap.add_argument("--base-path", help="기준 판의 파일 경로가 다를 때(이름을 바꾼 문서)")
     a = ap.parse_args()
-    build(a.code, a.docx, a.base)
+    build(a.code, a.docx, a.base, a.base_path)
