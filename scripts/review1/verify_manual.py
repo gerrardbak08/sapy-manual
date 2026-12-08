@@ -9,7 +9,7 @@ from lxml import etree
 from scripts.review1.font_normalize import audit_docx
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-ALLOWED_EN = {"JESUSON", "CCLI", "PPT", "Tier", "www", "meslap", "com", "PDF", "USB", "CCM", "OHP"}
+ALLOWED_EN = {"CCTV", "JESUSON", "CCLI", "PPT", "Tier", "www", "meslap", "com", "PDF", "USB", "CCM", "OHP"}
 CODE = re.compile(r"\b[A-Z]{2,4}-F?\d{2,3}\b")
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B50\u2B55\uFE0F]")
 KEEP_SYMBOLS = set("☐✓※→■①②③④⑤⑥⑦⑧⑨⑩")
