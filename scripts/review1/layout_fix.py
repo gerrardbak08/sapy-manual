@@ -139,9 +139,9 @@ def fix(path):
                 _keep(p, d._body)
 
     for i, el in enumerate(els):
-        if el.tag == qn("w:tbl") and re.search(r"제정(·의결)?함", _txt(el)) and "(인)" in _txt(el):
+        if el.tag == qn("w:tbl") and re.search(r"(제정|개정)(·의결)?함", _txt(el)) and "(인)" in _txt(el):
             _carry(i)
-        if el.tag == qn("w:p") and re.search(r"제정(·의결)?함", _txt(el)):
+        if el.tag == qn("w:p") and re.search(r"(제정|개정)(·의결)?함", _txt(el)):
             _carry(i)
             k = i
             while k < len(els) and els[k].tag == qn("w:p") and "(인)" not in _txt(els[k]):
@@ -153,7 +153,7 @@ def fix(path):
         rows = tbl.findall(qn("w:tr"))
         text = _txt(tbl)
         # 3. 제정란 (표형)
-        if re.search(r"제정(·의결)?함", text) and "(인)" in text:
+        if re.search(r"(제정|개정)(·의결)?함", text) and "(인)" in text:
             for r_i, tr in enumerate(rows):
                 _tr_flag(tr, "w:cantSplit", TR_AFTER | {qn("w:trHeight"), qn("w:tblHeader")})
                 if r_i < len(rows) - 1:
