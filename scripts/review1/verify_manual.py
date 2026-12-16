@@ -18,8 +18,24 @@ def _lines(path):
     with zipfile.ZipFile(path) as z:
         root = etree.fromstring(z.read("word/document.xml"))
     out = []
+    in_toc = False  # '목차' 제목 뒤 ~ 쪽 나눔(pageBreakBefore)이 있는 본문 첫 문단 전까지는 목차 줄이라 세지 않는다
     for p in root.iter(f"{{{W}}}p"):
         t = "".join(x.text or "" for x in p.iter(f"{{{W}}}t")).strip()
+        in_tc0 = any(a.tag == f"{{{W}}}tc" for a in p.iterancestors())
+        ps = p.find(f"{{{W}}}pPr/{{{W}}}pStyle")
+        if ps is not None and ps.get(f"{{{W}}}val") == "TocLine":
+            continue  # 새 양식의 목차 줄(스타일 '목차 줄')
+        if not in_tc0:
+            if t == "목차":
+                nxt = p.getnext()
+                nps = nxt.find(f"{{{W}}}pPr/{{{W}}}pStyle") if nxt is not None else None
+                in_toc = not (nps is not None and nps.get(f"{{{W}}}val") == "TocLine")
+                continue
+            if in_toc:
+                if p.find(f"{{{W}}}pPr/{{{W}}}pageBreakBefore") is not None or p.find(f"{{{W}}}pPr/{{{W}}}sectPr") is not None:
+                    in_toc = False
+                else:
+                    continue
         if t:
             in_tc = any(a.tag == f"{{{W}}}tc" for a in p.iterancestors())
             out.append((t, in_tc))
