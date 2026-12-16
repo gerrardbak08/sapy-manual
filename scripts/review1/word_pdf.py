@@ -14,10 +14,12 @@ SCRIPT = """
 on run argv
     set inPath to item 1 of argv
     set outPath to item 2 of argv
+    set docName to item 3 of argv
     tell application "Microsoft Word"
         open file name inPath
         delay 2
-        set d to active document
+        -- 'active document'가 아니라 이름으로 집는다: 같은 Word에서 다른 변환이 동시에 돌면 남의 문서를 PDF로 저장·닫는 일이 생겼다
+        set d to document docName
         save as d file name outPath file format format PDF
         close d saving no
     end tell
@@ -36,7 +38,7 @@ def convert(docx, out_pdf):
         f.write(SCRIPT)
         script = f.name
     try:
-        subprocess.run(["osascript", script, str(tmp_in), str(tmp_out)],
+        subprocess.run(["osascript", script, str(tmp_in), str(tmp_out), tmp_in.name],
                        check=True, capture_output=True, text=True, timeout=180)
         if not tmp_out.exists():
             raise RuntimeError(f"PDF가 만들어지지 않음: {docx}")

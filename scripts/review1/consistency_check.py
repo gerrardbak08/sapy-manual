@@ -2,7 +2,11 @@
 # scripts/review1/consistency_check.py
 """문서끼리 앞뒤가 맞는지 세는 검사(읽기만 한다).
 
-사용: .venv/bin/python -m scripts.review1.consistency_check [--json 결과.json]   (저장소 맨 위 폴더에서)
+사용: .venv/bin/python -m scripts.review1.consistency_check [--json 결과.json] [--with-cho] [--dir <폴더>]   (저장소 맨 위 폴더에서)
+      --dir 를 주면 DB/ 대신 그 폴더의 *.docx 를 검사한다(새 양식 변환 결과 등).
+
+본문(document.xml) 글자와 함께 머리말도 읽는다. 새 양식(시안 C)은 표지가 없고 문서 번호·상위 문서가
+쪽 머리 표(머리말 표)에만 있으므로, 머리말 표의 칸 글자를 한 줄씩 본문 줄 앞에 붙여 검사한다.
 
 검사 4가지
   1. 없는 문서 번호를 가리키는 참조  예) FIN-203 (감사규정 ADM-103 으로 옮겨 감)
@@ -11,9 +15,10 @@
   4. 파일 이름의 문서 번호 범위 ↔ 본문에 실제로 있는 문서 번호
 결과 마지막 줄: '일치 검사: 문제 N' (0 이면 통과). 종료 코드 0 통과 · 1 문제 있음.
 """
-import json, re, sys
+import json, re, sys, zipfile
 from pathlib import Path
-from scripts.review1.verify_manual import _lines
+from lxml import etree
+from scripts.review1.verify_manual import _lines, W
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC_CODE = re.compile(r"\b([A-Z]{3})-(\d{3})\b")        # FIN-201, ADM-101, CPO-103
@@ -30,14 +35,41 @@ STALE = [
 ]
 
 
+def base_dir():
+    return Path(sys.argv[sys.argv.index("--dir") + 1]).resolve() if "--dir" in sys.argv else None
+
+
+def all_docx():
+    d = base_dir()
+    files = sorted(d.glob("*.docx")) if d else sorted(ROOT.glob("DB/*/*.docx"))
+    return [p for p in files if not re.search(r"backup|\.bak", p.name)]
+
+
 def docs():
     out = []
-    for p in sorted(ROOT.glob("DB/*/*.docx")):
-        if "/성가대/" in p.as_posix() and "--with-cho" not in sys.argv:   # 성가대는 사람이 수정 중(2026-12-08) — 끝나면 --with-cho 로 함께 검사
-            continue
-        if re.search(r"backup|\.bak", p.name):
+    for p in all_docx():
+        if (p.name.startswith("CHO_") or "/성가대/" in p.as_posix()) and "--with-cho" not in sys.argv:   # 성가대는 사람이 수정 중(2026-12-08) — 끝나면 --with-cho 로 함께 검사
             continue
         out.append(p)
+    return out
+
+
+def header_lines(p):
+    """머리말 글자. 쪽 머리 표(새 양식)는 칸마다 한 줄, 옛 한 줄 머리말은 문단마다 한 줄."""
+    out = []
+    with zipfile.ZipFile(p) as z:
+        rels = etree.fromstring(z.read("word/_rels/document.xml.rels"))
+        for r in rels:
+            if not r.get("Type", "").endswith("/header"):
+                continue
+            root = etree.fromstring(z.read("word/" + r.get("Target")))
+            cells = list(root.iter(f"{{{W}}}tc"))
+            units = cells if cells else list(root.iter(f"{{{W}}}p"))
+            for u in units:   # 줄바꿈 금지 하이픈(w:noBreakHyphen)은 '-'로, 칸 안 줄바꿈은 띄어쓰기로
+                t = "".join((x.text or "") if x.tag == f"{{{W}}}t" else ("-" if x.tag == f"{{{W}}}noBreakHyphen" else " ")
+                            for x in u.iter(f"{{{W}}}t", f"{{{W}}}noBreakHyphen", f"{{{W}}}br")).strip()
+                if t:
+                    out.append(t)
     return out
 
 
@@ -59,11 +91,10 @@ def main(argv):
     texts = {}
     for p in docs():
         lines, _ = _lines(p)
-        texts[p] = [t for t, _ in lines]
+        texts[p] = header_lines(p) + [t for t, _ in lines]   # 머리말(쪽 머리 표) 줄은 맨 앞(줄 번호 0번대)
     known = set()
-    for p in ROOT.glob("DB/*/*.docx"):          # 문서 번호 목록은 검사에서 뺀 문서(성가대)까지 모두 넣는다
-        if not re.search(r"backup|\.bak", p.name):
-            known |= file_codes(p)
+    for p in all_docx():          # 문서 번호 목록은 검사에서 뺀 문서(성가대)까지 모두 넣는다
+        known |= file_codes(p)
     # 서식 정의: '서식' 이 들어간 줄에서 처음 보이는 서식 번호는 정의로 본다(서식 목록·표지 '관련 서식')
     defined_forms = set()
     for p, L in texts.items():
@@ -71,7 +102,7 @@ def main(argv):
             if "서식" in t:
                 defined_forms |= {f"{a}-F{n}" for a, n in FORM_CODE.findall(t)}
     for p, L in texts.items():
-        rel = p.relative_to(ROOT).as_posix()
+        rel = p.relative_to(base_dir() or ROOT).as_posix()
         own = file_codes(p)
         seen_own = set()
         for i, t in enumerate(L, 1):

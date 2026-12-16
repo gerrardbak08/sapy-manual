@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """쪽 배치 정리 (글자·내용은 바꾸지 않는다).
 
-1. 장·조·■ 제목, 표 바로 앞 짧은 제목 → '다음 문단과 함께'(사이 빈 문단 포함)
+1. 장·조 제목(■ 없는 새 양식 포함), 표 바로 앞 짧은 제목 → '다음 문단과 함께'(사이 빈 문단 포함)
+   — 새 양식(시안 C)의 목차 줄(스타일 '목차 줄')은 제목으로 보지 않는다
 2. 데이터 표 첫 행 → '제목 행 반복' + 다음 행과 함께
 3. 제정란(… 제정함 ~ (인)) → 한 덩어리로 묶음(표로 된 제정란은 행 나눔 금지)
 4. 빈 문단 + 쪽 나눔만 있는 문단 → 지우고 다음 문단에 '앞에서 쪽 나눔'(쪽이 꽉 찼을 때 빈 쪽이 생기는 것 방지)
@@ -17,7 +18,11 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
-HEAD = re.compile(r"^(제\s*\d+\s*장(\s|$)|제\s*\d+\s*조\s*[(（]|■|부\s*칙$)")
+# 장·조 제목(새 양식은 ■ 없이). '제 N 조의M (…)', 부칙·별표·전문·머리말, '○○ 제출 업무 총괄', 제·개정 이력·목차 제목도.
+HEAD = re.compile(r"^(제\s*\d+\s*장(\s|$)|제\s*\d+\s*조(의\s*\d+)?\s*[(（]|■|부\s*칙$|별\s*표(\s|$)|전\s*문$|머\s*리\s*말$"
+                  r"|.{1,20}\s제출 업무 총괄$|제·개정 이력$|목\s*차$)")
+SIGN = r"(제정|개정)(·의결)?함|선언함"   # 제정란('위 매뉴얼을 제정함', '위 … 강령을 선언함')
+TOC_STYLES = {"TocLine", "ad"}            # 새 양식 목차 줄(스타일 이름 '목차 줄') — 제목으로 보지 않는다
 TR_AFTER = {qn(t) for t in ("w:tblCellSpacing", "w:jc", "w:hidden", "w:ins", "w:del", "w:trPrChange")}
 SUMMARY_W = (5069, 2000, 2000)
 
@@ -54,9 +59,24 @@ def _is_plain_empty(el):
         and not _has(el, "w:pict") and not _has(el, "w:br")
 
 
+def _toc_ids(d):
+    ids = set(TOC_STYLES)
+    for st in d.styles.element.iter(qn("w:style")):
+        nm = st.find(qn("w:name"))
+        if nm is not None and nm.get(qn("w:val")) == "목차 줄":
+            ids.add(st.get(qn("w:styleId")))
+    return ids
+
+
+def _is_toc(el, ids):
+    ps = el.find(qn("w:pPr") + "/" + qn("w:pStyle")) if el.tag == qn("w:p") else None
+    return ps is not None and ps.get(qn("w:val")) in ids
+
+
 def fix(path):
     d = Document(path)
     body = d.element.body
+    toc = _toc_ids(d)
     n = dict(head=0, tblhead=0, sign=0, pagebr=0, color=0, width=0)
 
     # 4. 쪽 나눔 문단 → 다음 문단의 '앞에서 쪽 나눔'
@@ -112,7 +132,7 @@ def fix(path):
     els = list(body)
     # 1. 제목 · 표 앞 짧은 제목
     for i, el in enumerate(els):
-        if el.tag != qn("w:p"):
+        if el.tag != qn("w:p") or _is_toc(el, toc):
             continue
         t = _txt(el)
         j = i + 1
@@ -139,9 +159,9 @@ def fix(path):
                 _keep(p, d._body)
 
     for i, el in enumerate(els):
-        if el.tag == qn("w:tbl") and re.search(r"(제정|개정)(·의결)?함", _txt(el)) and "(인)" in _txt(el):
+        if el.tag == qn("w:tbl") and re.search(SIGN, _txt(el)) and "(인)" in _txt(el):
             _carry(i)
-        if el.tag == qn("w:p") and re.search(r"(제정|개정)(·의결)?함", _txt(el)):
+        if el.tag == qn("w:p") and re.search(SIGN, _txt(el)):
             _carry(i)
             k = i
             while k < len(els) and els[k].tag == qn("w:p") and "(인)" not in _txt(els[k]):
@@ -153,7 +173,7 @@ def fix(path):
         rows = tbl.findall(qn("w:tr"))
         text = _txt(tbl)
         # 3. 제정란 (표형)
-        if re.search(r"(제정|개정)(·의결)?함", text) and "(인)" in text:
+        if re.search(SIGN, text) and "(인)" in text:
             for r_i, tr in enumerate(rows):
                 _tr_flag(tr, "w:cantSplit", TR_AFTER | {qn("w:trHeight"), qn("w:tblHeader")})
                 if r_i < len(rows) - 1:
